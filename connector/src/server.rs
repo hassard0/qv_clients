@@ -743,7 +743,7 @@ mod tests {
     #[test]
     fn public_services_need_a_verified_name() {
         let at = |s: &str| SocketAddr::new(s.parse().unwrap(), 443);
-        for ip in ["10.1.2.3", "172.16.0.9", "192.168.4.20", "169.254.1.1", "100.64.0.7", "127.0.0.1", "fd00::1", "fe80::1"] {
+        for ip in ["10.1.2.3", "172.16.0.9", "192.168.1.20", "169.254.1.1", "100.64.0.7", "127.0.0.1", "fd00::1", "fe80::1"] {
             assert_eq!(refuse_public(true, &at(ip), false), None, "{ip}");
             assert_eq!(refuse_public(false, &at(ip), false), None, "{ip}");
         }
