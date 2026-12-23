@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sectigo Quantum Ready Connector</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <img class="top__logo" src="sectigo-logo-white.svg" alt="Sectigo" width="118" height="25">
+  <span class="top__rule" aria-hidden="true"></span>
+  <span class="top__name">Quantum Ready <em>Connector</em></span>
+</header>
+
+<main>
+  <section class="stage" id="stage" data-state="starting" aria-live="polite">
+    <div class="orb" aria-hidden="true">
+      <span class="orb__ring orb__ring--3"></span>
+      <span class="orb__ring orb__ring--2"></span>
+      <span class="orb__ring orb__ring--1"></span>
+      <span class="orb__sweep"></span>
+      <span class="orb__core">
+        <svg viewBox="0 0 48 48" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M24 5 8 11v11c0 10 6.6 17.5 16 21 9.4-3.5 16-11 16-21V11L24 5Z"/>
+          <path class="orb__tick" d="m16.5 24 5.5 5.5L32.5 19"/>
+        </svg>
+      </span>
+    </div>
+    <h1 class="stage__title" id="title">Starting</h1>
+    <p class="stage__text" id="text">&nbsp;</p>
+    <p class="stage__nets" id="nets"></p>
+  </section>
+
+  <section class="stats" aria-label="This session">
+    <div class="stat"><p class="stat__n" id="s-hand">0</p><p class="stat__l">handshakes carried</p></div>
+    <div class="stat stat--hybrid"><p class="stat__n" id="s-hybrid">0</p><p class="stat__l">hybrid</p></div>
+    <div class="stat stat--classical"><p class="stat__n" id="s-classical">0</p><p class="stat__l">classical</p></div>
+    <div class="stat"><p class="stat__n" id="s-bytes">0 B</p><p class="stat__l">carried</p></div>
+  </section>
+
+  <section class="feed">
+    <div class="feed__head">
+      <h2>Activity</h2>
+      <button type="button" id="clear" class="link">Clear</button>
+    </div>
+    <ol class="feed__list" id="feed"></ol>
+  </section>
+</main>
+
+<footer class="foot">
+  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/></svg>
+  <p>Listens on this computer only. Carries TLS ClientHello bytes for the Quantum Ready page, and nothing else. Nothing is stored.</p>
+  <span class="foot__v" id="version"></span>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

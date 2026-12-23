@@ -1,0 +1,60 @@
+name: Build
+
+# Builds the Quantum Ready Connector for Windows and macOS on GitHub's runners and signs each
+# download with a GitHub artifact attestation. The attestation ties the file's SHA-256 to this
+# repository, this workflow and the commit it was built from.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: QuantumReadyConnector.exe
+          - os: macos-latest
+            artifact: QuantumReadyConnector-mac.zip
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - name: Test
+        working-directory: connector
+        run: cargo test --release
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        working-directory: connector
+        shell: bash
+        run: |
+          cargo build --release --features custom-protocol
+          mkdir -p dist
+          cp target/release/quantum-ready-connector.exe dist/QuantumReadyConnector.exe
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        working-directory: connector
+        run: bash package-mac.sh
+      - name: Sign with a GitHub attestation
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: connector/dist/${{ matrix.artifact }}
+      - name: Checksum
+        shell: bash
+        run: cd connector/dist && (sha256sum "${{ matrix.artifact }}" || shasum -a 256 "${{ matrix.artifact }}") | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: connector/dist/${{ matrix.artifact }}
+          if-no-files-found: error

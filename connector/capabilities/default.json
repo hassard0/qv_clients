@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "The connector window reads activity from the core and nothing else.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

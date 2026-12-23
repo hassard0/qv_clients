@@ -1,0 +1,19 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Quantum Ready Connector",
+  "version": "1.0.0",
+  "identifier": "com.sectigo.quantumready.connector",
+  "build": { "frontendDist": "ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      { "label": "main", "title": "Sectigo Quantum Ready Connector", "width": 460, "height": 720, "minWidth": 420, "minHeight": 560, "resizable": true, "center": true, "backgroundColor": "#00262b" }
+    ],
+    "security": { "csp": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost" }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico", "icons/icon.png"]
+  }
+}
