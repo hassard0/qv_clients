@@ -320,7 +320,7 @@ async fn control_loop(ws: &mut Ws, shared: &Arc<Shared>) -> Result<(), ()> {
                 let nets = networks();
                 shared.with(|i| i.networks = nets.iter().map(|(ip, p)| network_text(*ip, *p)).collect());
                 let list: Vec<Value> = nets.iter().map(|(ip, p)| json!({ "address": ip.to_string(), "prefix": p, "network": network_text(*ip, *p) })).collect();
-                ws.send(text(json!({ "t": "hello", "version": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS, "networks": list, "ports": ALL_PORTS, "udp": IKE_PORTS, "discover": true }))).await.map_err(|_| ())?;
+                ws.send(text(json!({ "t": "hello", "version": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS, "networks": list, "ports": ALL_PORTS, "udp": IKE_PORTS, "scope": true, "discover": true }))).await.map_err(|_| ())?;
             }
             "discover" => {
                 let id = v.get("id").cloned().unwrap_or(Value::Null);
@@ -394,7 +394,7 @@ async fn reverse(ips: Vec<Ipv4Addr>) -> serde_json::Map<String, Value> {
 async fn sweep(ws: &mut Ws, shared: &Arc<Shared>, v: &Value) -> Result<(), ()> {
     let id = v.get("id").cloned().unwrap_or(Value::Null);
     let label = v.get("label").and_then(Value::as_str).unwrap_or("network").chars().take(60).collect::<String>();
-    let ips: Vec<Ipv4Addr> = v.get("ips").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str()?.parse().ok()).take(1024).collect()).unwrap_or_default();
+    let ips: Vec<Ipv4Addr> = v.get("ips").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str()?.parse().ok()).filter(|ip: &Ipv4Addr| internal_addr(&std::net::IpAddr::V4(*ip))).take(1024).collect()).unwrap_or_default();
     let ports: Vec<u16> = v.get("ports").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_u64()).map(|p| p as u16).filter(|p| ALL_PORTS.contains(p)).collect()).unwrap_or_default();
     let total = ips.len() * ports.len();
     let entry = shared.push("sweep", format!("Sweeping {label}"), format!("{} addresses \u{00b7} {} ports each", ips.len(), ports.len()), "working");
@@ -465,6 +465,35 @@ pub fn client_frame_allowed(b: &[u8], first: bool) -> bool {
     hellos > 0
 }
 
+/// Addresses that belong to the network this computer sits on: private ranges, link-local,
+/// carrier-grade NAT (used by mesh VPNs) and this computer itself. Anything else is public.
+fn internal_addr(a: &std::net::IpAddr) -> bool {
+    match a {
+        std::net::IpAddr::V4(ip) => {
+            let o = ip.octets();
+            ip.is_private() || ip.is_loopback() || ip.is_link_local() || (o[0] == 100 && (64..128).contains(&o[1]))
+        }
+        std::net::IpAddr::V6(ip) => {
+            let s = ip.segments()[0];
+            ip.is_loopback() || (s & 0xfe00) == 0xfc00 || (s & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+/// A public service is reached only by a name the page has proved control of. A public
+/// address typed as a literal is never carried.
+fn refuse_public(literal: bool, addr: &SocketAddr, verified: bool) -> Option<&'static str> {
+    if internal_addr(&addr.ip()) {
+        None
+    } else if literal {
+        Some("public_address")
+    } else if !verified {
+        Some("unverified")
+    } else {
+        None
+    }
+}
+
 fn host_ok(h: &str) -> bool {
     !h.is_empty() && h.len() <= 253 && h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b'_')
 }
@@ -496,6 +525,7 @@ async fn udp(mut ws: Ws, shared: Arc<Shared>) -> Result<(), ()> {
     let port = v.get("port").and_then(Value::as_u64).unwrap_or(0) as u16;
     let quiet = v.get("quiet").and_then(Value::as_bool).unwrap_or(false);
     let wait = Duration::from_millis(if v.get("fast").and_then(Value::as_bool).unwrap_or(false) { 500 } else { 3000 });
+    let verified = v.get("verified").and_then(Value::as_bool).unwrap_or(false);
     if !IKE_PORTS.contains(&port) {
         return fail(&mut ws, &shared, None, "port_not_allowed", "").await;
     }
@@ -512,6 +542,9 @@ async fn udp(mut ws: Ws, shared: Arc<Shared>) -> Result<(), ()> {
             }
         }
     };
+    if let Some(code) = refuse_public(host.parse::<Ipv4Addr>().is_ok(), &addr, verified) {
+        return fail(&mut ws, &shared, None, code, "").await;
+    }
     let sock = match tokio::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await {
         Ok(s) => s,
         Err(_) => return fail(&mut ws, &shared, None, "unavailable", "").await,
@@ -580,6 +613,7 @@ async fn probe(mut ws: Ws, shared: Arc<Shared>) -> Result<(), ()> {
     let fast = v.get("fast").and_then(Value::as_bool).unwrap_or(false);
     let quiet = v.get("quiet").and_then(Value::as_bool).unwrap_or(false);
     let proto = v.get("proto").and_then(Value::as_str).unwrap_or("tls").to_string();
+    let verified = v.get("verified").and_then(Value::as_bool).unwrap_or(false);
     // A port outside the fixed list is carried only if that device advertised it during discovery.
     let advertised = (proto == "tls" || proto == "ssh") && host.parse::<Ipv4Addr>().map(|ip| shared.with(|i| i.advertised.contains(&(ip, port)))).unwrap_or(false);
     if !proto_ports(&proto).contains(&port) && !advertised {
@@ -592,12 +626,12 @@ async fn probe(mut ws: Ws, shared: Arc<Shared>) -> Result<(), ()> {
     // Follow-up handshakes for a target already in the list reuse its line.
     let entry = if quiet { None } else { Some(shared.push("probe", target.clone(), "Opening a connection".into(), "working")) };
     shared.with(|i| i.active += 1);
-    let result = relay(&mut ws, &shared, entry, &host, port, fast, &proto).await;
+    let result = relay(&mut ws, &shared, entry, &host, port, fast, &proto, verified).await;
     shared.with(|i| i.active -= 1);
     result
 }
 
-async fn relay(ws: &mut Ws, shared: &Arc<Shared>, entry: Option<u64>, host: &str, port: u16, fast: bool, proto: &str) -> Result<(), ()> {
+async fn relay(ws: &mut Ws, shared: &Arc<Shared>, entry: Option<u64>, host: &str, port: u16, fast: bool, proto: &str, verified: bool) -> Result<(), ()> {
     let started = Instant::now();
     let addr: SocketAddr = match host.parse::<Ipv4Addr>() {
         Ok(ip) => SocketAddr::from((ip, port)),
@@ -614,6 +648,10 @@ async fn relay(ws: &mut Ws, shared: &Arc<Shared>, entry: Option<u64>, host: &str
             }
         }
     };
+    if let Some(code) = refuse_public(host.parse::<Ipv4Addr>().is_ok(), &addr, verified) {
+        let why = if code == "unverified" { "A public service: prove control of its domain on the page first" } else { "Public addresses are not scanned" };
+        return fail(ws, shared, entry, code, why).await;
+    }
     let connect = tokio::time::timeout(Duration::from_millis(if fast { 1500 } else { 5000 }), TcpStream::connect(addr)).await;
     let mut tcp = match connect {
         Ok(Ok(s)) => s,
@@ -701,6 +739,20 @@ async fn relay(ws: &mut Ws, shared: &Arc<Shared>, entry: Option<u64>, host: &str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_services_need_a_verified_name() {
+        let at = |s: &str| SocketAddr::new(s.parse().unwrap(), 443);
+        for ip in ["10.1.2.3", "172.16.0.9", "192.168.4.20", "169.254.1.1", "100.64.0.7", "127.0.0.1", "fd00::1", "fe80::1"] {
+            assert_eq!(refuse_public(true, &at(ip), false), None, "{ip}");
+            assert_eq!(refuse_public(false, &at(ip), false), None, "{ip}");
+        }
+        for ip in ["8.8.8.8", "172.32.0.1", "100.128.0.1", "192.169.0.1", "2606:4700::1111"] {
+            assert_eq!(refuse_public(true, &at(ip), true), Some("public_address"), "{ip}");
+            assert_eq!(refuse_public(false, &at(ip), false), Some("unverified"), "{ip}");
+            assert_eq!(refuse_public(false, &at(ip), true), None, "{ip}");
+        }
+    }
 
     fn rec(kind: u8, body: &[u8]) -> Vec<u8> {
         let mut v = vec![kind, 3, 1, (body.len() >> 8) as u8, body.len() as u8];

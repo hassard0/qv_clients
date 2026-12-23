@@ -1,6 +1,6 @@
 [package]
 name = "quantum-ready-connector"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 description = "Sectigo Quantum Ready Connector: carries TLS ClientHello bytes from the Quantum Ready page to hosts on this network."
 publish = false
